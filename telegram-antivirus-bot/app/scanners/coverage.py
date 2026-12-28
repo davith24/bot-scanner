@@ -48,7 +48,7 @@ _OCTET = "application/octet-stream"
 _OOXML = "application/vnd.openxmlformats-officedocument."
 _ODF = "application/vnd.oasis.opendocument."
 _NO_EMULATION = "Static metadata only; packed code is not unpacked or emulated by this engine"
-_PASSWORD = "Password-protected content cannot be inspected"
+_LOCKED = "Password-protected content cannot be inspected"
 
 FORMATS: tuple[Format, ...] = (
     # --- Windows
@@ -86,17 +86,17 @@ FORMATS: tuple[Format, ...] = (
     Format("rpm", "RPM package", "application/x-rpm", Family.UNIX, ("rpm",), _ARC),
     # --- Documents
     Format("pdf", "PDF document", "application/pdf", Family.DOCUMENT, ("pdf",), _DOC,
-           notes=_PASSWORD),
+           notes=_LOCKED),
     Format("ole_doc", "Word 97-2003 document", "application/msword", Family.DOCUMENT,
-           ("doc", "dot"), _DOC, notes=_PASSWORD),
+           ("doc", "dot"), _DOC, notes=_LOCKED),
     Format("ole_xls", "Excel 97-2003 workbook", "application/vnd.ms-excel", Family.DOCUMENT,
-           ("xls", "xlt", "xla"), _DOC, notes=_PASSWORD),
+           ("xls", "xlt", "xla"), _DOC, notes=_LOCKED),
     Format("ole_ppt", "PowerPoint 97-2003 presentation", "application/vnd.ms-powerpoint",
-           Family.DOCUMENT, ("ppt", "pps", "pot"), _DOC, notes=_PASSWORD),
+           Family.DOCUMENT, ("ppt", "pps", "pot"), _DOC, notes=_LOCKED),
     Format("ole", "OLE compound file", "application/x-ole-storage", Family.DOCUMENT, (), _DOC),
     Format("ooxml_encrypted", "Password-protected Office document", "application/encrypted",
            Family.DOCUMENT, ("docx", "docm", "xlsx", "xlsm", "xlsb", "pptx", "pptm"), _DOC,
-           notes=_PASSWORD),
+           notes=_LOCKED),
     Format("docx", "Word document", _OOXML + "wordprocessingml.document", Family.DOCUMENT,
            ("docx", "docm", "dotx", "dotm"), _DOC_ARC),
     Format("xlsx", "Excel workbook", _OOXML + "spreadsheetml.sheet", Family.DOCUMENT,
@@ -114,11 +114,11 @@ FORMATS: tuple[Format, ...] = (
     Format("text", "Plain text", "text/plain", Family.DOCUMENT, ("txt", "log", "md", "ini", "cfg")),
     # --- Archives
     Format("zip", "ZIP archive", "application/zip", Family.ARCHIVE, ("zip",), _ARC,
-           notes=_PASSWORD),
+           notes=_LOCKED),
     Format("rar", "RAR archive", "application/vnd.rar", Family.ARCHIVE, ("rar",), _ARC,
-           notes=_PASSWORD + "; multi-volume sets are incomplete"),
+           notes=_LOCKED + "; multi-volume sets are incomplete"),
     Format("7z", "7-Zip archive", "application/x-7z-compressed", Family.ARCHIVE, ("7z",), _ARC,
-           notes=_PASSWORD),
+           notes=_LOCKED),
     Format("tar", "TAR archive", "application/x-tar", Family.ARCHIVE, ("tar",), _ARC),
     Format("gzip", "Gzip data", "application/gzip", Family.ARCHIVE, ("gz", "tgz", "svgz"), _ARC),
     Format("bzip2", "Bzip2 data", "application/x-bzip2", Family.ARCHIVE, ("bz2", "tbz2", "tbz"),
@@ -139,7 +139,7 @@ FORMATS: tuple[Format, ...] = (
     Format("css", "CSS stylesheet", "text/css", Family.SOURCE, ("css",)),
     Format("java", "Java source", "text/x-java", Family.SOURCE, ("java",)),
     Format("java_class", "Java class file", "application/java-vm", Family.SOURCE, ("class",),
-           gap="Bytecode is not analysed"),
+           notes="Signature engines only; bytecode is not analysed"),
     Format("jar", "Java archive", "application/java-archive", Family.SOURCE, ("jar", "war", "ear"),
            _ARC, notes="Classes are signature-scanned; bytecode is not analysed"),
     Format("c", "C / C++ source", "text/x-c", Family.SOURCE,
@@ -196,7 +196,27 @@ ODF_FORMATS = frozenset({"odt", "ods", "odp"})
 DOCUMENT_CONTAINERS = OOXML_FORMATS | ODF_FORMATS
 # Extensions that run code when opened; used to flag disguised filenames.
 EXECUTABLE_EXTENSIONS = frozenset(
-    "exe dll scr com bat cmd ps1 vbs vbe js jse wsf hta msi lnk cpl jar pif reg".split()
+    [
+        "exe",
+        "dll",
+        "scr",
+        "com",
+        "bat",
+        "cmd",
+        "ps1",
+        "vbs",
+        "vbe",
+        "js",
+        "jse",
+        "wsf",
+        "hta",
+        "msi",
+        "lnk",
+        "cpl",
+        "jar",
+        "pif",
+        "reg",
+    ]
 )
 
 

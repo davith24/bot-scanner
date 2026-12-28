@@ -24,8 +24,8 @@ from app.scanners.base import (
     EngineResult,
     EngineStatus,
     FileIdentity,
-    ScanObject,
     Scanner,
+    ScanObject,
     ScanRequest,
 )
 

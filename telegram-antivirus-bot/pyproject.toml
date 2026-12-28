@@ -75,11 +75,14 @@ target-version = "py312"
 select = ["E", "F", "W", "I", "B", "UP", "S", "ASYNC", "C4", "SIM", "RUF", "PTH", "T20", "DTZ"]
 ignore = [
     "RUF001", "RUF002", "RUF003",  # Khmer text and typographic characters are intentional
+    "ASYNC109",  # explicit time budgets are part of the scanner interface
 ]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S", "PTH", "ASYNC", "T20"]
 "scripts/**" = ["T20", "S310"]
+"app/scanners/coverage.py" = ["E501"]
+"app/bot/translations/*" = ["E501"]
 
 [tool.mypy]
 python_version = "3.12"

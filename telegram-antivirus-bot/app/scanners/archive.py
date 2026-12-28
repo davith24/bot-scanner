@@ -5,6 +5,7 @@ named files in a private directory, so traversal names, links and device nodes
 in an archive cannot influence where anything is written.
 """
 
+import contextlib
 import os
 import secrets
 import time
@@ -82,10 +83,8 @@ class ArchiveWalker:
 
     def walk(self, root: ScanObject) -> None:
         self._root_size = max(1, root.identity.size)
-        try:
+        with contextlib.suppress(_StopWalk):
             self._open(root, level=1)
-        except _StopWalk:
-            pass
         if self._encrypted:
             self.result.limit(
                 LimitCode.ENCRYPTED, f"{self._encrypted} password-protected item(s) not inspected"

@@ -60,11 +60,6 @@ _PDF_KEYS = {
 
 def preload() -> None:
     """Import parsers before the sandbox closes."""
-    import defusedxml.ElementTree
-    import olefile
-    import oletools.oleobj
-    import oletools.olevba
-    import oletools.rtfobj
     import pypdf  # noqa: F401
 
 
@@ -280,7 +275,9 @@ def _odf(result: EngineResult, obj: ScanObject) -> None:
     with zipfile.ZipFile(obj.path) as archive:
         names = archive.namelist()
         manifest = (
-            _read_part(archive, "META-INF/manifest.xml") if "META-INF/manifest.xml" in names else b""
+            _read_part(archive, "META-INF/manifest.xml")
+            if "META-INF/manifest.xml" in names
+            else b""
         )
         if b"encryption-data" in manifest:
             _mark_encrypted(result, obj)

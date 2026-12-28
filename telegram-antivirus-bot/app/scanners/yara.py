@@ -119,7 +119,8 @@ def compile_rules(rules_dir: Path, state_dir: Path) -> CompiledRules:
     temporary.write_text(json.dumps(index))
     temporary.replace(index_path)
     for old in state_dir.glob("rules-*"):
-        if version not in old.name:
+        # Recent files may still be in use by a running scan.
+        if version not in old.name and time.time() - old.stat().st_mtime > 3600:
             old.unlink(missing_ok=True)
     if rejected:
         log.warning("yara_rules_rejected", count=len(rejected), files=rejected)

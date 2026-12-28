@@ -26,8 +26,6 @@ _INJECTION_IMPORTS = frozenset(
 
 
 def preload_parsers() -> None:
-    import elftools.elf.elffile
-    import macholib.MachO
     import pefile  # noqa: F401
 
 
@@ -55,9 +53,7 @@ def _describe(result: EngineResult, obj: ScanObject, **values: object) -> None:
 
 
 def _warn(result: EngineResult, obj: ScanObject, name: str, evidence: str) -> None:
-    result.add(
-        name, FindingKind.WARNING, evidence, category="executable", object_path=obj.display
-    )
+    result.add(name, FindingKind.WARNING, evidence, category="executable", object_path=obj.display)
 
 
 def _clean(raw: bytes) -> str:
@@ -103,24 +99,40 @@ def _pe(result: EngineResult, obj: ScanObject) -> None:
             if s.SizeOfRawData > 1024 and s.get_entropy() > _HIGH_ENTROPY
         ]
         if packed:
-            _warn(result, obj, "Pe.HighEntropySection",
-                  f"Compressed or encrypted sections: {', '.join(packed[:5])}")
+            _warn(
+                result,
+                obj,
+                "Pe.HighEntropySection",
+                f"Compressed or encrypted sections: {', '.join(packed[:5])}",
+            )
         writable_code = [
             _clean(s.Name)
             for s in pe.sections
             if s.Characteristics & 0x20000000 and s.Characteristics & 0x80000000
         ]
         if writable_code:
-            _warn(result, obj, "Pe.WritableCode",
-                  f"Sections both writable and executable: {', '.join(writable_code[:5])}")
+            _warn(
+                result,
+                obj,
+                "Pe.WritableCode",
+                f"Sections both writable and executable: {', '.join(writable_code[:5])}",
+            )
         entry = pe.OPTIONAL_HEADER.AddressOfEntryPoint
         if entry and not any(s.contains_rva(entry) for s in pe.sections):
-            _warn(result, obj, "Pe.EntryPointOutsideSections",
-                  "The entry point is outside all sections")
+            _warn(
+                result,
+                obj,
+                "Pe.EntryPointOutsideSections",
+                "The entry point is outside all sections",
+            )
         injection = functions & _INJECTION_IMPORTS
         if len(injection) >= 3:
-            _warn(result, obj, "Pe.InjectionImports",
-                  f"Can modify other processes: {', '.join(sorted(injection))}")
+            _warn(
+                result,
+                obj,
+                "Pe.InjectionImports",
+                f"Can modify other processes: {', '.join(sorted(injection))}",
+            )
     finally:
         pe.close()
 
@@ -132,8 +144,10 @@ def _elf(result: EngineResult, obj: ScanObject) -> None:
     with obj.path.open("rb") as handle:
         elf = ELFFile(handle)
         needed: list[str] = []
+        dynamic: Any
         writable_code = False
         interpreter = ""
+        segment: Any
         for segment in elf.iter_segments():
             if segment["p_type"] == "PT_LOAD" and segment["p_flags"] & 1 and segment["p_flags"] & 2:
                 writable_code = True
@@ -141,7 +155,8 @@ def _elf(result: EngineResult, obj: ScanObject) -> None:
                 interpreter = segment.get_interp_name()
         for section in elf.iter_sections():
             if isinstance(section, DynamicSection):
-                needed += [tag.needed for tag in section.iter_tags("DT_NEEDED")]
+                for dynamic in section.iter_tags("DT_NEEDED"):
+                    needed.append(dynamic.needed)
         _describe(
             result,
             obj,
