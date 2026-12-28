@@ -9,7 +9,7 @@ from typing import Any
 import structlog
 
 _REDACTIONS = (
-    (re.compile(r"\b\d{6,12}:[A-Za-z0-9_-]{30,}"), "[redacted-bot-token]"),
+    (re.compile(r"(?<!\d)\d{6,12}:[A-Za-z0-9_-]{30,}"), "[redacted-bot-token]"),
     (re.compile(r"(\w+(?:\+\w+)?://)[^\s/@]*:[^\s/@]*@"), r"\1[redacted]@"),
 )
 

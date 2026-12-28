@@ -66,6 +66,7 @@ class ScanningService:
         self.archive = ArchiveScanner(settings)
         self.document: Scanner = DocumentScanner(settings)
         self.executable: Scanner = ExecutableScanner(settings)
+        self._library_health: list[EngineHealth] | None = None
 
     @property
     def scanners(self) -> list[Scanner]:
@@ -80,6 +81,21 @@ class ScanningService:
 
     async def health(self) -> list[EngineHealth]:
         return list(await asyncio.gather(*(scanner.health() for scanner in self.scanners)))
+
+    async def live_health(self) -> list[EngineHealth]:
+        """Like ``health`` but cheap enough to run before every scan.
+
+        Library versions cannot change while the process runs, so only the
+        engines with replaceable signatures are queried again.
+        """
+        if self._library_health is None:
+            everything = await self.health()
+            if all(item.available for item in everything):
+                self._library_health = everything
+            return everything
+        changing = await asyncio.gather(self.clamav.health(), self.yara.health())
+        names = {item.engine for item in changing}
+        return [*changing, *(h for h in self._library_health if h.engine not in names)]
 
     async def identify(self, path: Path, filename: str) -> tuple[FileIdentity, EngineResult]:
         """Identify the file. A failure degrades to "unknown" and is reported."""

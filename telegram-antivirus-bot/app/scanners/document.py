@@ -1,7 +1,9 @@
 """Engine D: static document analysis. Macros and embedded content are never run."""
 
 import contextlib
+import logging
 import re
+import struct
 import time
 import zipfile
 from pathlib import Path
@@ -58,9 +60,14 @@ _PDF_KEYS = {
 }
 
 
-def preload() -> None:
-    """Import parsers before the sandbox closes."""
-    import pypdf  # noqa: F401
+def preload(formats: set[str]) -> None:
+    """Import the parsers these formats need before the sandbox closes."""
+    if "pdf" in formats:
+        import pypdf  # noqa: F401
+    if formats - {"pdf", "svg"}:
+        import oletools.oleobj
+        import oletools.olevba
+        import oletools.rtfobj  # noqa: F401
 
 
 def analyze_documents(objects: list[ScanObject], deadline: float) -> EngineResult:
@@ -114,10 +121,30 @@ def _has_executable_extension(name: str) -> bool:
 # --- Office macros ---------------------------------------------------------
 
 
+class _FailureCounter(logging.Handler):
+    """olevba only logs a module it cannot decode; the caller has to know."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.failures = 0
+
+    def emit(self, record: logging.LogRecord) -> None:
+        # Broken projects are logged as errors, single modules at info or debug level.
+        if record.levelno >= logging.ERROR:
+            self.failures += record.exc_info is not None
+        else:
+            self.failures += str(record.msg).startswith(
+                ("Error parsing module", "Error processing stream")
+            )
+
+
 def _macros(result: EngineResult, obj: ScanObject) -> None:
     from oletools.olevba import VBA_Parser, VBA_Scanner
 
     data = obj.path.read_bytes()
+    logger, counter = logging.getLogger("olevba"), _FailureCounter()
+    logger.setLevel(logging.DEBUG)
+    logger.addHandler(counter)
     # The name is only used in olevba's messages; ``data`` prevents file access.
     parser = VBA_Parser("document", data=data, disable_pcode=True)
     try:
@@ -129,6 +156,10 @@ def _macros(result: EngineResult, obj: ScanObject) -> None:
         )
     finally:
         parser.close()
+        logger.removeHandler(counter)
+    if counter.failures or not code.strip():
+        # Unreadable macros must never pass as fully checked.
+        result.limit(LimitCode.CORRUPT, f"{_label(obj)}: macros could not be read completely")
     result.add(
         "Document.Macros",
         FindingKind.WARNING,
@@ -176,6 +207,9 @@ def _ole(result: EngineResult, obj: ScanObject) -> None:
             name = entry[-1]
             if name.lower() == "\x01ole10native":
                 _ole_native(result, obj, ole.openstream(entry).read(_MAX_PART_BYTES))
+        for name in ("Workbook", "Book"):
+            if ole.exists(name):
+                _excel4_binary(result, obj, ole.openstream(name).read(_MAX_PART_BYTES))
         if ole.parsing_issues:
             result.metadata.setdefault("ole_parsing_issues", str(len(ole.parsing_issues)))
     if obj.identity.format_id != "msi":
@@ -213,6 +247,53 @@ def _ole_native(result: EngineResult, obj: ScanObject, data: bytes) -> None:
         )
 
 
+# --- Excel 4 macros --------------------------------------------------------
+
+
+def _excel4(result: EngineResult, obj: ScanObject, *, automatic: bool, hidden: bool) -> None:
+    """Macro sheets predate VBA. Few harmless files hide or auto-start them."""
+    traits = [text for flag, text in ((automatic, "starts by itself"), (hidden, "hidden")) if flag]
+    result.add(
+        "Document.Excel4AutoMacro" if traits else "Document.Excel4Macros",
+        FindingKind.HEURISTIC if traits else FindingKind.WARNING,
+        "Contains an Excel 4 macro sheet" + (f" ({', '.join(traits)})" if traits else ""),
+        category="macro",
+        object_path=obj.display,
+    )
+
+
+def _excel4_binary(result: EngineResult, obj: ScanObject, stream: bytes) -> None:
+    """Walk the records of the workbook globals ([MS-XLS] 2.1.4)."""
+    position, sheet, hidden, automatic = 0, False, False, False
+    while position + 4 <= len(stream):
+        kind, size = struct.unpack_from("<HH", stream, position)
+        body = stream[position + 4 : position + 4 + size]
+        position += 4 + size
+        if kind == 0x000A:  # EOF
+            break
+        if kind == 0x0085 and len(body) >= 6 and body[5] == 1:  # BoundSheet8, macro sheet
+            sheet = True
+            hidden |= body[4] & 3 != 0
+        elif kind == 0x0018 and len(body) > 14:  # Lbl; built-in name 1 is Auto_Open
+            builtin = struct.unpack_from("<H", body)[0] & 0x20 != 0
+            automatic |= (builtin and 1 in body[14:16]) or b"auto_open" in body.lower()
+    if sheet:
+        _excel4(result, obj, automatic=automatic, hidden=hidden)
+
+
+def _excel4_xml(result: EngineResult, obj: ScanObject, archive: zipfile.ZipFile) -> None:
+    names = archive.namelist()
+    if not any(name.lower().startswith("xl/macrosheets/") for name in names):
+        return
+    workbook = b"".join(
+        _read_part(archive, name)
+        for name in ("xl/workbook.xml", "xl/workbook.bin")
+        if name in names
+    )
+    automatic = b"auto_open" in workbook.replace(b"\0", b"").lower()
+    _excel4(result, obj, automatic=automatic, hidden=False)
+
+
 # --- OOXML and ODF ---------------------------------------------------------
 
 
@@ -225,8 +306,12 @@ def _ooxml(result: EngineResult, obj: ScanObject) -> None:
     from defusedxml import ElementTree
 
     with zipfile.ZipFile(obj.path) as archive:
-        for name in archive.namelist():
-            if name.endswith(".rels"):
+        _excel4_xml(result, obj, archive)
+        for part in archive.infolist():
+            name = part.filename
+            if name.endswith((".rels", ".xml")) and part.file_size > _MAX_PART_BYTES:
+                result.limit(LimitCode.SIZE, f"{_label(obj)}: {name[:80]} is too large to inspect")
+            elif name.endswith(".rels"):
                 root = ElementTree.fromstring(_read_part(archive, name))
                 for relation in root:
                     if relation.get("TargetMode") == "External":

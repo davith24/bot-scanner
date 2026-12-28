@@ -64,8 +64,9 @@ class SandboxResponse(BaseModel):
 
 def _child_environment() -> dict[str, str]:
     env = {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1"}
-    # Needed only when measuring test coverage inside children.
-    for key in ("COVERAGE_PROCESS_START", "COVERAGE_PROCESS_CONFIG"):
+    # LIBARCHIVE names the shared library (set in the Dockerfile, avoids a search);
+    # the others are only present when measuring test coverage inside children.
+    for key in ("LIBARCHIVE", "COVERAGE_PROCESS_START", "COVERAGE_PROCESS_CONFIG"):
         if key in os.environ:
             env[key] = os.environ[key]
     return env
@@ -80,6 +81,11 @@ async def _read_limited(stream: asyncio.StreamReader, limit: int) -> bytes:
             raise SandboxError("analysis output exceeded its size limit")
         chunks.append(chunk)
     return b"".join(chunks)
+
+
+async def _drain(stream: asyncio.StreamReader) -> None:
+    while await stream.read(65536):
+        pass
 
 
 async def run_sandboxed(request: SandboxRequest, timeout: float) -> SandboxResponse:
@@ -99,16 +105,17 @@ async def run_sandboxed(request: SandboxRequest, timeout: float) -> SandboxRespo
         start_new_session=True,
     )
     assert process.stdin and process.stdout and process.stderr  # noqa: S101
+    readers = [
+        asyncio.create_task(_read_limited(stream, MAX_OUTPUT_BYTES))
+        for stream in (process.stdout, process.stderr)
+    ]
     try:
         async with asyncio.timeout(timeout):
             with contextlib.suppress(BrokenPipeError, ConnectionResetError):
                 process.stdin.write(request.model_dump_json().encode())
                 await process.stdin.drain()
             process.stdin.close()
-            stdout, stderr = await asyncio.gather(
-                _read_limited(process.stdout, MAX_OUTPUT_BYTES),
-                _read_limited(process.stderr, MAX_OUTPUT_BYTES),
-            )
+            stdout, stderr = await asyncio.gather(*readers)
             code = await process.wait()
     except TimeoutError as exc:
         raise EngineTimeoutError(f"{request.task} exceeded {timeout:.0f}s") from exc
@@ -116,6 +123,13 @@ async def run_sandboxed(request: SandboxRequest, timeout: float) -> SandboxRespo
         # Also reaps grandchildren, should a library ever manage to start one.
         with contextlib.suppress(ProcessLookupError, PermissionError):
             os.killpg(process.pid, signal.SIGKILL)
+        for reader in readers:
+            reader.cancel()
+        await asyncio.gather(*readers, return_exceptions=True)
+        # wait() only returns once both pipes reached EOF, and a reader whose
+        # buffer is full has stopped reading. Without draining, a child that
+        # floods its output would block the worker forever.
+        await asyncio.gather(_drain(process.stdout), _drain(process.stderr))
         await process.wait()
     if code != 0:
         reason = f"signal {-code}" if code < 0 else f"exit code {code}"
@@ -125,6 +139,12 @@ async def run_sandboxed(request: SandboxRequest, timeout: float) -> SandboxRespo
         return SandboxResponse.model_validate_json(stdout)
     except ValidationError as exc:
         raise SandboxError("analysis process returned invalid output") from exc
+
+
+async def library_versions() -> dict[str, str]:
+    """Versions of the analysis libraries, keyed by task."""
+    response = await run_sandboxed(SandboxRequest(task="versions"), timeout=30)
+    return response.versions
 
 
 class SandboxedScanner(Scanner):
@@ -155,10 +175,9 @@ class SandboxedScanner(Scanner):
 
     async def health(self) -> EngineHealth:
         try:
-            response = await run_sandboxed(SandboxRequest(task="versions"), timeout=30)
-        except (EngineTimeoutError, SandboxError) as exc:
+            self.version = (await library_versions()).get(self.task, "")
+        except (EngineTimeoutError, SandboxError, OSError) as exc:
             return EngineHealth(engine=self.name, available=False, detail=str(exc))
-        self.version = response.versions.get(self.task, "")
         available = bool(self.version)
         return EngineHealth(
             engine=self.name,

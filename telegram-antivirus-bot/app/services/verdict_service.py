@@ -44,7 +44,12 @@ def decide(
     by_name = {result.engine: result for result in results}
     failed = sorted(
         {r.engine for r in results if r.status.is_failure and r.engine not in OPTIONAL_ENGINES}
-        | {name for name in required if name not in by_name}
+        # Required engines apply to every file, so "skipped" is a failure too.
+        | {
+            name
+            for name in required
+            if name not in by_name or by_name[name].status is EngineStatus.SKIPPED
+        }
     )
     required_ok = [
         name
