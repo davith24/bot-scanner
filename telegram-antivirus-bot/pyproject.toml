@@ -1,0 +1,120 @@
+[project]
+name = "telegram-antivirus-bot"
+version = "1.0.0"
+description = "Telegram bot that scans files with several independent static malware detection engines"
+readme = "README.md"
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    "python-telegram-bot[rate-limiter]>=22.8,<23",
+    "sqlalchemy[asyncio]>=2.1.10,<2.2",
+    "alembic>=1.20,<2",
+    "aiosqlite>=0.22,<1",
+    "asyncpg>=0.32,<1",
+    "arq>=0.28,<0.29",
+    "fastapi>=0.169,<1",
+    "uvicorn>=0.58,<1",
+    "httpx>=0.28,<1",
+    "pydantic>=2.14,<3",
+    "pydantic-settings>=2.16,<3",
+    "structlog>=26.1,<27",
+    "psutil>=7.2,<8",
+    "yara-python>=4.5.4,<5",
+    "python-magic>=0.4.27,<0.5",
+    # Bundled libmagic for macOS development only; the container uses Debian's.
+    "pylibmagic>=0.5; sys_platform == 'darwin'",
+    "libarchive-c>=5.3,<6",
+    "oletools>=0.60.2,<0.61",
+    "olefile>=0.47,<1",
+    # Transitive (oletools -> msoffcrypto-tool). Upstream stopped shipping
+    # Intel-Mac wheels after 48.x; only that development platform is held back.
+    "cryptography>=51; sys_platform != 'darwin' or platform_machine != 'x86_64'",
+    "cryptography>=48,<49; sys_platform == 'darwin' and platform_machine == 'x86_64'",
+    "pypdf>=7.4,<8",
+    "pefile>=2024.8.26",
+    "pyelftools>=0.33,<1",
+    "macholib>=1.16.4,<2",
+    "defusedxml>=0.7.1,<1",
+    "fpdf2>=2.9,<3",
+    "uharfbuzz>=0.57,<1",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2,<10",
+    "pytest-asyncio>=1.5,<2",
+    "pytest-cov>=7.1,<8",
+    "pytest-xdist>=3.8,<4",
+    "fakeredis>=2.32",
+    "pyzipper>=0.4,<1",
+    "openpyxl>=3.1.5,<4",
+    "python-docx>=1.2,<2",
+    "ruff>=0.17,<0.18",
+    "mypy>=2.5,<3",
+    "pip-audit>=2.10,<3",
+]
+
+[tool.uv]
+package = false
+# oletools declares pcodedmp (GPL-3.0) but imports it only for P-code
+# disassembly, which this project never calls. Leaving it out keeps the
+# dependency tree free of strong copyleft code.
+override-dependencies = ["pcodedmp ; python_version < '3'"]
+# Resolve to versions that have wheels on each platform we support.
+required-environments = [
+    "sys_platform == 'linux' and platform_machine == 'x86_64'",
+    "sys_platform == 'linux' and platform_machine == 'aarch64'",
+    "sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "sys_platform == 'darwin' and platform_machine == 'x86_64'",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "ASYNC", "C4", "SIM", "RUF", "PTH", "T20", "DTZ"]
+ignore = [
+    "RUF001", "RUF002", "RUF003",  # Khmer text and typographic characters are intentional
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S", "PTH", "ASYNC", "T20"]
+"scripts/**" = ["T20", "S310"]
+
+[tool.mypy]
+python_version = "3.12"
+plugins = ["pydantic.mypy"]
+strict = true
+files = ["app", "scripts"]
+
+[[tool.mypy.overrides]]
+module = [
+    "yara", "magic", "pylibmagic", "libarchive.*", "oletools.*", "olefile.*", "pefile",
+    "elftools.*", "macholib.*", "defusedxml.*", "arq.*", "fpdf.*", "psutil",
+]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+addopts = "-ra --strict-markers"
+markers = [
+    "e2e: needs the running Docker Compose test stack",
+    "clamav: needs a reachable clamd daemon",
+]
+filterwarnings = [
+    "ignore::DeprecationWarning:oletools.*",
+    "ignore::DeprecationWarning:pyparsing.*",
+]
+
+[tool.coverage.run]
+source = ["app"]
+branch = true
+concurrency = ["thread", "greenlet"]
+parallel = true
+patch = ["subprocess"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = false
+exclude_also = ["if TYPE_CHECKING:", "raise NotImplementedError", "@abstractmethod", "\\.\\.\\."]
