@@ -1,10 +1,7 @@
 name: CI
 
 on:
-  push:
   pull_request:
-  schedule:
-    - cron: "17 4 * * 1"  # weekly, so new advisories surface without a commit
 
 permissions:
   contents: read
