@@ -60,7 +60,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with: {pattern: coverage-*, merge-multiple: true, path: telegram-antivirus-bot/coverage}
       - shell: bash
         run: scripts/test.sh report | tee -a "$GITHUB_STEP_SUMMARY"
