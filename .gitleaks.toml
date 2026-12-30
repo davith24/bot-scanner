@@ -1,0 +1,9 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "SHA-256 hashes of the vendored YARA rules"
+paths = ['''^telegram-antivirus-bot/rules/manifest\.json$''']
+regexTarget = "line"
+regexes = ['''"[^"]+\.yar[a]?": "[0-9a-f]{64}"''']
+condition = "AND"

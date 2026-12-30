@@ -1,0 +1,14 @@
+*
+!app
+!rules
+!tests
+!scripts
+!docs
+!alembic.ini
+!pyproject.toml
+!uv.lock
+!.env.example
+!docker-compose.yml
+**/__pycache__
+**/*.pyc
+coverage

@@ -75,6 +75,9 @@ def _library_versions() -> dict[str, str]:
         result["archive"] = (
             f"libarchive {number // 1_000_000}.{number // 1000 % 1000}.{number % 1000}"
         )
+    from app.scanners.file_type import preload
+
+    result["identify"] = preload()
     with contextlib.suppress(Exception):
         import yara
 
@@ -90,26 +93,32 @@ def handle(request: SandboxRequest) -> SandboxResponse:
         paths.append(request.path)
     largest = max((path.stat().st_size for path in paths), default=0)
 
-    # Imports happen before restrictions so that native libraries can load.
+    # Libraries are loaded before the restrictions apply. This is essential on
+    # Linux, where finding a shared library starts a helper process.
     if request.task == "versions":
         return SandboxResponse(versions=_library_versions())
     if request.task == "identify":
-        from app.scanners.file_type import identify, prepare_libmagic
+        from app.scanners.file_type import identify
+        from app.scanners.file_type import preload as preload_libmagic
 
-        prepare_libmagic()
+        preload_libmagic()
         assert request.path is not None  # noqa: S101
         restrict(options, largest)
         return SandboxResponse(identity=identify(request.path, request.name))
     if request.task == "archive":
-        from app.scanners.archive import ArchiveWalker
-        from app.scanners.file_type import prepare_libmagic
+        import libarchive  # noqa: F401
 
-        prepare_libmagic()
+        from app.scanners.archive import ArchiveWalker
+        from app.scanners.file_type import preload as preload_libmagic
+
+        preload_libmagic()
         restrict(options, largest)
         walker = ArchiveWalker(options, deadline)
         walker.walk(request.objects[0])
         return SandboxResponse(result=walker.result, objects=walker.objects)
     if request.task == "yara":
+        import yara  # noqa: F401
+
         from app.scanners.yara import match_objects
 
         restrict(options, largest)
@@ -117,7 +126,7 @@ def handle(request: SandboxRequest) -> SandboxResponse:
     if request.task == "document":
         from app.scanners.document import analyze_documents, preload
 
-        preload()
+        preload({obj.identity.format_id for obj in request.objects})
         restrict(options, largest)
         return SandboxResponse(result=analyze_documents(request.objects, deadline))
     from app.scanners.executable import analyze_executables, preload_parsers

@@ -1,9 +1,11 @@
 """Engine C: file identification, independent of the filename."""
 
+import contextlib
 import re
 import zipfile
 from pathlib import Path
 
+from app.core.exceptions import AppError
 from app.scanners.base import (
     EngineHealth,
     EngineResult,
@@ -211,23 +213,28 @@ def _libmagic(path: Path) -> tuple[str, str]:
     """Return (mime, description); empty strings when libmagic is missing."""
     try:
         import magic
-    except ImportError:
+
+        return magic.from_file(str(path), mime=True), magic.from_file(str(path))
+    except Exception:  # the built-in table still identifies the format
         return "", ""
+
+
+def preload() -> str:
+    """Load libmagic and return its version, or an empty string.
+
+    Must run before the sandbox closes: locating a shared library starts a
+    helper process on Linux.
+    """
+    with contextlib.suppress(ImportError):
+        import pylibmagic  # noqa: F401  (bundled library for macOS development)
     try:
-        return (
-            magic.from_file(str(path), mime=True),
-            magic.from_file(str(path)),
-        )
+        import magic
+
+        magic.from_buffer(b"text", mime=True)  # opens the signature database
+        number: int = magic.version()  # type: ignore[no-untyped-call]
+        return f"libmagic {number / 100:.2f}"
     except Exception:
-        return "", ""
-
-
-def prepare_libmagic() -> None:
-    """Make the bundled macOS libmagic discoverable. No-op elsewhere."""
-    try:
-        import pylibmagic  # noqa: F401
-    except ImportError:
-        return
+        return ""
 
 
 def identify(path: Path, name: str) -> FileIdentity:
@@ -309,17 +316,27 @@ class FileTypeScanner(Scanner):
 
     name = ENGINE_NAME
 
+    def __init__(self) -> None:
+        self.version = ""
+
     async def health(self) -> EngineHealth:
-        return EngineHealth(engine=self.name, available=True, version=_version())
+        from app.scanners.isolation import library_versions
+
+        try:
+            self.version = (await library_versions()).get("identify", "")
+        except AppError as exc:
+            return EngineHealth(engine=self.name, available=False, detail=str(exc))
+        return EngineHealth(
+            engine=self.name,
+            available=bool(self.version),
+            version=self.version,
+            detail="" if self.version else "libmagic is missing",
+        )
 
     def applicable(self, request: ScanRequest) -> bool:
         return True
 
     async def scan(self, request: ScanRequest) -> EngineResult:
-        result = EngineResult(engine=self.name, version=_version())
+        result = EngineResult(engine=self.name, version=self.version)
         describe_identity(result, request.root.identity, request.filename)
         return result
-
-
-def _version() -> str:
-    return "libmagic + builtin table"

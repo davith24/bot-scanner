@@ -1,0 +1,12 @@
+# Overlay for the end-to-end test; see scripts/e2e.sh.
+services:
+  fake-telegram:
+    image: python:3.12-slim-trixie
+    profiles: [prod]
+    command: ["python", "/fake_telegram.py"]
+    volumes: ["./tests/e2e/fake_telegram.py:/fake_telegram.py:ro"]
+    networks: [egress]
+    ports: ["127.0.0.1:28081:8081"]
+  bot:
+    depends_on:
+      fake-telegram: {condition: service_started}

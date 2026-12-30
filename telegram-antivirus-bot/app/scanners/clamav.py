@@ -62,7 +62,7 @@ class ClamAVScanner(Scanner):
         )
 
     def applicable(self, request: ScanRequest) -> bool:
-        return request.root.identity.size > 0
+        return True
 
     async def scan(self, request: ScanRequest) -> EngineResult:
         started = time.monotonic()

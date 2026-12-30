@@ -43,7 +43,10 @@ dev = [
     "pytest>=9.2,<10",
     "pytest-asyncio>=1.5,<2",
     "pytest-cov>=7.1,<8",
+    "pyyaml>=6,<7",
+    "types-pyyaml",
     "pytest-xdist>=3.8,<4",
+    "pytest-timeout>=2.4,<3",
     "fakeredis>=2.32",
     "pyzipper>=0.4,<1",
     "openpyxl>=3.1.5,<4",
@@ -100,6 +103,8 @@ ignore_missing_imports = true
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+timeout = 180  # only catches hangs; scans are slow on a busy machine
 addopts = "-ra --strict-markers"
 markers = [
     "e2e: needs the running Docker Compose test stack",
@@ -112,8 +117,11 @@ filterwarnings = [
 
 [tool.coverage.run]
 source = ["app"]
-branch = true
-concurrency = ["thread", "greenlet"]
+# sys.monitoring instead of settrace: on Python 3.12 the latter makes importing
+# the parsers 15 times slower in every sandbox child, enough to cause timeouts.
+# The price is that only lines are measured, not branches.
+core = "sysmon"
+branch = false
 parallel = true
 patch = ["subprocess"]
 
